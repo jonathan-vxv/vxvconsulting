@@ -6,7 +6,7 @@ import { passwordMatches, createSession, hasSession, isLocked, recordFail, clear
 const formulas = [
   ['Brennan', 'Vendor A - Inv 1', '', -100],
   ['', '', '', ''],                     // blank row in the middle is skipped
-  ['', 'Pending client payment', '=C5', '=$C$4'],
+  ['', 'Pending client payment', '=C4', '=$C$3'],
   ['Kinports', 'Vendor B', '11/20/2026', -50.25],
 ];
 const values = [

@@ -30,6 +30,6 @@ This folder starts with `_`, so GitHub Pages (Jekyll) does not publish it on vxv
 - Wrong guesses: 5 per IP per 15 minutes, then locked out for the rest of the window. Uses the `RATE_LIMIT` KV
   namespace if bound (recommended), otherwise per-instance memory.
 - Every response: `X-Robots-Tag: noindex`, `robots.txt` disallows all, strict CSP, no caching.
-- Rows B9:E48 and inputs C3:C5 are read; blank rows are skipped. The incoming payment row is the one whose Amount is
-  `=C4` (or whose Vendor is "Pending client payment"). The page recomputes running balances and the summary itself.
+- Rows B9:E48 and inputs C2:C4 are read; blank rows are skipped. The incoming payment row is the one whose Amount is
+  `=C3` (or whose Vendor is "Pending client payment"). The page recomputes running balances and the summary itself.
 - Row 8 must still read Project, Vendor, Date, Amount in B-E, or the page shows an error instead of misreading rows.
