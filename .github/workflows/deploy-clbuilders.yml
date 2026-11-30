@@ -1,0 +1,30 @@
+name: Deploy clbuilders
+
+# Deploys the C&L waterfall app to Cloudflare Pages (project vxv-clbuilders) whenever the app changes on main.
+# Needs two repository secrets: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
+# Tests run first; if they fail, nothing is deployed.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '_apps/clbuilders/**'
+      - '.github/workflows/deploy-clbuilders.yml'
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: _apps/clbuilders
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - run: npx wrangler pages deploy --branch main
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
