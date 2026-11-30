@@ -2,7 +2,7 @@
 // Nothing here talks to Google; see google.js for that. Tested in test/sheet.test.js.
 //
 // Layout (confirmed against the sheet on 2026-11-18):
-//   C3 starting bank balance, C4 incoming payment amount, C5 expected date of incoming payment
+//   C2 available bank balance, C3 incoming payment amount, C4 expected date of incoming payment
 //   F2:G6 summary formulas (the page recomputes these from the rows, so they are not read)
 //   Row 8 headers: A Step | B Project | C Vendor | D Date | E Amount | F Running Balance | G Check
 //   Rows 9-48 data (B-E are read; A, F and G are formulas the page recomputes).
@@ -16,7 +16,7 @@ export const EXPECTED_HEADERS = ['project', 'vendor', 'date', 'amount'];
 
 const q = (tab) => `'${tab.replace(/'/g, "''")}'`;
 export const RANGES = {
-  inputs: `${q(TAB)}!C3:C5`,
+  inputs: `${q(TAB)}!C2:C4`,
   headers: `${q(TAB)}!B8:E8`,
   rows: `${q(TAB)}!B${FIRST_ROW}:E${LAST_ROW}`,
 };
@@ -56,7 +56,7 @@ export function parseRows(formulas, values) {
   for (let r = 0; r < ROW_COUNT; r++) {
     if (f[r].every(isBlank)) continue;
     const amount = toNumber(v[r][3]);
-    const refsIncoming = typeof f[r][3] === 'string' && /^=\s*\$?C\$?4(?![0-9])/i.test(f[r][3]);
+    const refsIncoming = typeof f[r][3] === 'string' && /^=\s*\$?C\$?3(?![0-9])/i.test(f[r][3]);
     rows.push({
       project: String(v[r][0] ?? ''),
       vendor: String(v[r][1] ?? ''),
@@ -73,7 +73,7 @@ export function parseInputs(values) {
   return { startingBalance: toNumber(col[0]), incomingAmount: toNumber(col[1]), incomingDate: String(col[2] ?? '') };
 }
 
-// Fingerprint of the cells the page shows. Any edit to the rows (or C3:C5) changes it; the page uses it
+// Fingerprint of the cells the page shows. Any edit to the rows (or C2:C4) changes it; the page uses it
 // to keep a scenario across reloads only while the sheet is unchanged.
 export async function versionOf(formulas, inputs) {
   const data = new TextEncoder().encode(JSON.stringify([padGrid(formulas), inputs]));

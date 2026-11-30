@@ -61,7 +61,7 @@ function sheetsStore(env) {
 }
 
 // DEMO_DATA=1: fake rows, for trying the page without Google credentials.
-// The formulas mimic the real sheet: the incoming row's Date and Amount are =C5 and =C4.
+// The formulas mimic the real sheet: the incoming row's Date and Amount are =C4 and =C3.
 const demo = Object.freeze({
   inputs: [[150000], [200000], ['11/30/2026']],
   formulas: [
@@ -72,12 +72,12 @@ const demo = Object.freeze({
     ['Project B', 'Sample Vendor 5', '', -33000],
     ['Project C', 'Sample Vendor 6 - Inv 9', '', -22000],
     ['Multiple', 'Sample Vendor 7 - Running', '', -17900],
-    ['', 'Pending client payment', '=C5', '=C4'],
+    ['', 'Pending client payment', '=C4', '=C3'],
     ['Project C', 'Sample Vendor 8', '', -25500],
   ],
 });
 function demoStore() {
-  const evalCell = (v) => (v === '=C4' ? demo.inputs[1][0] : v === '=C5' ? demo.inputs[2][0] : v);
+  const evalCell = (v) => (v === '=C3' ? demo.inputs[1][0] : v === '=C4' ? demo.inputs[2][0] : v);
   return {
     demo: true,
     async read() {
