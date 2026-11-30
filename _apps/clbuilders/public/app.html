@@ -117,6 +117,22 @@
     font-size: 1.1rem; line-height: 1; display: flex; align-items: center; justify-content: center; touch-action: manipulation; }
   .mv:active { background: var(--bg-alt); }
   .mv:disabled { opacity: .3; cursor: default; }
+  .legend i.ring { width: 10px; height: 10px; border: 2px solid var(--blue); border-radius: 50%; background: #fff; }
+  .link.add { font-weight: 600; padding: 2px 0 10px; }
+  .link[hidden], .wi-form[hidden] { display: none; }
+  .wi-form { margin-bottom: 10px; padding: 12px; }
+  .wi-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 8px; }
+  .wi-row label { flex: 1 1 140px; display: flex; flex-direction: column; gap: 4px; font-size: .68rem; font-weight: 600;
+    letter-spacing: .05em; text-transform: uppercase; color: var(--ink-dim); }
+  .wi-form input, .wi-form select { font: inherit; font-size: 16px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--bg); color: var(--ink); letter-spacing: 0; text-transform: none; font-weight: 400; }
+  .wi-btns { display: flex; gap: 12px; align-items: center; flex: 1 1 140px; }
+  .btn { background: var(--blue); color: #fff; border: 0; border-radius: 10px; min-height: 44px; padding: 0 16px; font-weight: 600; }
+  .wi-err { color: var(--neg); font-size: .8rem; margin: 0; } .wi-err:empty { display: none; }
+  .item.whatif { border-style: dashed; }
+  .item.whatif:not(.short):not(.in) { border-color: var(--blue); }
+  .tag { font-size: .7rem; font-weight: 600; color: var(--blue-dim); background: #e8f0fb; border-radius: 6px; padding: 1px 6px; margin-left: 6px; white-space: nowrap; }
+  .rm { padding: 6px 0 0; font-size: .78rem; }
   .foot { color: var(--ink-dim); font-size: .75rem; text-align: center; margin-top: 18px; }
   #loading { color: var(--ink-dim); text-align: center; padding: 48px 0; }
 </style>
@@ -131,13 +147,27 @@
 <main><div class="wrap">
   <h1>Payment waterfall</h1>
   <div class="meta"><span id="updated"></span><button class="link" id="refresh" type="button">Reload from sheet</button></div>
-  <div id="banner" class="banner"><b>Planner only.</b> Try different payment orders here; nothing you do changes the Google Sheet.</div>
+  <div id="banner" class="banner"><b>Planner only.</b> Try different payment orders, or add a what-if payment, here; nothing you do changes the Google Sheet.</div>
   <div id="loading">Loading the sheet…</div>
   <div id="content" hidden>
     <div class="tiles" id="tiles"></div>
     <div class="split">
       <section>
-        <div class="listhead"><h2>Payment order</h2><button class="link" id="reset" type="button" disabled>Reset to sheet order</button></div>
+        <div class="listhead"><h2>Payment order</h2><button class="link" id="reset" type="button" disabled>Reset to sheet</button></div>
+        <div class="whatif">
+          <button class="link add" id="wi-open" type="button">+ Try a what-if payment</button>
+          <form id="wi-form" class="card wi-form" hidden autocomplete="off">
+            <div class="wi-row">
+              <label>Who or what (optional)<input id="wi-name" type="text" maxlength="40" placeholder="e.g. Berg's Overhead"></label>
+              <label>Amount<input id="wi-amount" type="text" inputmode="decimal" placeholder="10,000" required></label>
+            </div>
+            <div class="wi-row">
+              <label>Type<select id="wi-kind"><option value="out">Payment out</option><option value="in">Money in</option></select></label>
+              <div class="wi-btns"><button class="btn" type="submit">Add to chart</button><button class="link" id="wi-cancel" type="button">Cancel</button></div>
+            </div>
+            <p class="wi-err" id="wi-err" role="alert"></p>
+          </form>
+        </div>
         <ol id="list"></ol>
       </section>
       <section class="chart-col">
@@ -147,6 +177,7 @@
             <div class="legend" id="legend">
               <span><i></i>This order</span>
               <span id="legend-ref"><i class="ref"></i>Sheet order</span>
+              <span id="legend-wi" hidden><i class="ring"></i>What-if payment</span>
               <span><i class="zone"></i>Below $0</span>
             </div>
           </div>
@@ -155,7 +186,7 @@
         </div>
       </section>
     </div>
-    <p class="foot">Drag a payment by the dots on its left, or use ▲ ▼, to try a different order. The list above is the chart's data, step by step. Amounts come from the Google Sheet.</p>
+    <p class="foot">Drag a payment by the dots on its left, or use ▲ ▼, to try a different order. The list above is the chart's data, step by step. Amounts come from the Google Sheet. What-if payments stay in this browser tab only and disappear when you close it or tap Reset.</p>
   </div>
 </div></main>
 <script src="/app.js"></script>

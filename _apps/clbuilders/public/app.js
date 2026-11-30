@@ -1,5 +1,5 @@
 // Payment waterfall scenario planner. Served only to signed-in visitors; data comes from /api/data.
-// Reordering happens here only. The Google Sheet is never changed.
+// Reordering and what-if payments happen here only. The Google Sheet is never changed.
 (() => {
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -18,12 +18,34 @@
   };
 
   // base: the sheet as read (rows in sheet order). order: indexes into base.rows in the order being tried.
-  let base = null, order = [], lastLoad = 0, flashIdx = null, hoverStep = null;
+  let base = null, order = [], extras = [], lastLoad = 0, flashIdx = null, hoverStep = null;
   const isIdentity = (o) => o.every((v, i) => v === i);
   const phone = matchMedia('(max-width: 899px)'); // keep in step with the CSS breakpoint
   const sameDollars = (p, q) => Math.round(p) === Math.round(q); // amounts carry cents; compare whole dollars
   const timeNow = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const keyFor = (b) => `clb_order:${b.version}`;
+
+  // What-if payments: typed in on this page, kept only in this browser tab (sessionStorage). They are appended
+  // after the sheet rows, so `order` indexes into [...base.rows, ...extras]. Nothing here ever reaches the sheet.
+  const EXTRA_KEY = 'clb_extra', MAX_EXTRAS = 10;
+  const allRows = () => base.rows.concat(extras);
+  const isExtra = (idx) => idx >= base.rows.length;
+  const saveOrder = () => store.set(keyFor(base), isIdentity(order) ? null : order);
+  const makeExtra = (name, amount) => ({ project: 'Not in the sheet', vendor: String(name).slice(0, 40), date: '', amount, incoming: false, whatIf: true });
+  // "10000", "10,000" or "$10,000.50" -> a positive number; anything else (e.g. "10k") -> null.
+  function parseAmount(text) {
+    const t = String(text).trim().replace(/^\$/, '');
+    if (!/^(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$/.test(t)) return null;
+    const n = parseFloat(t.replace(/,/g, ''));
+    return n > 0 && n < 1e9 ? n : null;
+  }
+  function loadExtras() {
+    const saved = store.get(EXTRA_KEY);
+    if (!Array.isArray(saved)) return [];
+    return saved.slice(0, MAX_EXTRAS)
+      .filter((x) => x && typeof x.vendor === 'string' && typeof x.amount === 'number' && Number.isFinite(x.amount) && x.amount !== 0)
+      .map((x) => makeExtra(x.vendor, x.amount));
+  }
 
   function summarize(start, amounts) {
     let bal = start, lowest = amounts.length ? Infinity : start, lowAt = 0, owed = 0, cashIn = 0;
@@ -65,12 +87,13 @@
   function render() {
     if (drag) endDrag(false); // a reload or resize mid-drag rebuilds the list, so drop the drag first
     const { inputs } = base;
-    const rows = order.map((i) => base.rows[i]);
+    const all = allRows();
+    const rows = order.map((i) => all[i]);
     const s = summarize(inputs.startingBalance, rows.map((r) => r.amount));
     const ref = summarize(inputs.startingBalance, base.rows.map((r) => r.amount));
-    const changed = !isIdentity(order);
+    const changed = !isIdentity(order) || extras.length > 0;
 
-    setStatus(changed ? 'changed' : '', changed ? 'Trying a new order' : 'Sheet order');
+    setStatus(changed ? 'changed' : '', extras.length ? 'What-if view' : changed ? 'Trying a new order' : 'Sheet order');
     $('reset').disabled = !changed;
 
     $('tiles').replaceChildren(
@@ -90,12 +113,14 @@
       const bal = s.running[pos];
       if (r.incoming || r.amount > 0) li.classList.add('in');
       else if (bal < 0) li.classList.add('short');
+      if (isExtra(order[pos])) li.classList.add('whatif');
       if (order[pos] === flashIdx) li.classList.add('flash');
       if (hoverStep === pos + 1) li.classList.add('hot');
 
       const body = el('div', 'body');
       const v = el('div', 'vendor', r.vendor || '(no vendor)');
-      if (order[pos] !== pos) v.append(el('span', 'moved', `was #${order[pos] + 1}`));
+      if (isExtra(order[pos])) v.append(el('span', 'tag', 'What-if'));
+      else if (order[pos] !== pos) v.append(el('span', 'moved', `was #${order[pos] + 1}`));
       body.append(v);
       const proj = [r.project, r.incoming && r.date ? `expected ${r.date}` : r.date].filter(Boolean).join(' · ');
       if (proj) body.append(el('div', 'proj', proj));
@@ -105,6 +130,14 @@
       b.append(el('b', '', money(bal)));
       nums.append(b);
       body.append(nums);
+      if (isExtra(order[pos])) {
+        const idx = order[pos];
+        const rm = el('button', 'link rm', 'Remove');
+        rm.type = 'button';
+        rm.setAttribute('aria-label', `Remove what-if payment ${r.vendor}`);
+        rm.onclick = () => removeExtra(idx);
+        body.append(rm);
+      }
 
       const moves = el('div', 'moves');
       const up = el('button', 'mv', '▲'), down = el('button', 'mv', '▼');
@@ -136,8 +169,8 @@
   // Chart (and its note) for any order, without rebuilding the list. Used for the live preview while dragging.
   function chartFor(ord) {
     const start = base.inputs.startingBalance;
-    const rows = ord.map((i) => base.rows[i]);
-    drawChart(rows, summarize(start, rows.map((r) => r.amount)), summarize(start, base.rows.map((r) => r.amount)), !isIdentity(ord));
+    const rows = ord.map((i) => allRows()[i]);
+    drawChart(rows, summarize(start, rows.map((r) => r.amount)), summarize(start, base.rows.map((r) => r.amount)), !isIdentity(ord) || extras.length > 0);
   }
   const movedTo = (o, from, to) => { const c = o.slice(); const [x] = c.splice(from, 1); c.splice(to, 0, x); return c; };
 
@@ -251,6 +284,7 @@
     const n = rows.length;
     const start = base.inputs.startingBalance;
     const mine = [start, ...s.running], sheet = [start, ...ref.running];
+    while (sheet.length < mine.length) sheet.push(sheet[sheet.length - 1]); // what-if steps: the sheet makes no further payments
     const all = changed ? mine.concat(sheet) : mine;
     let lo = Math.min(0, ...all), hi = Math.max(0, ...all);
     const ticks = niceTicks(lo, hi, pinned ? 3 : 5);
@@ -286,6 +320,8 @@
     const path = (vals) => vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
     if (changed) svg.append(sv('path', { d: path(sheet), fill: 'none', stroke: 'var(--ref)', 'stroke-width': 2, 'stroke-dasharray': '5 4', 'stroke-linejoin': 'round' }));
     svg.append(sv('path', { d: path(mine), fill: 'none', stroke: 'var(--blue)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    // Ring each what-if payment on the line.
+    rows.forEach((r, i) => { if (r.whatIf) svg.append(sv('circle', { cx: x(i + 1), cy: y(mine[i + 1]), r: 5, fill: '#fff', stroke: 'var(--blue)', 'stroke-width': 2 })); });
 
     // Label the lowest point (the number that decides whether the order works).
     const li = s.lowAt + 1, lx = x(li), ly = y(mine[li]);
@@ -337,12 +373,13 @@
     box.prepend(svg);
 
     $('legend-ref').hidden = !changed;
+    $('legend-wi').hidden = !extras.length;
     const note = $('chart-note');
-    if (!changed) note.textContent = 'Move a payment to compare a new order with the sheet’s (dashed line).';
+    if (!changed) note.textContent = 'Move a payment, or add a what-if payment, to compare with the sheet’s (dashed line).';
     else if (sameDollars(s.lowest, ref.lowest)) note.textContent = 'This order reaches the same low point as the sheet order.';
     else {
       const d = s.lowest - ref.lowest;
-      note.textContent = `This order’s lowest balance is ${money(Math.abs(d)).replace(/[()]/g, '')} ${d > 0 ? 'higher' : 'lower'} than the sheet order’s.`;
+      note.textContent = `${extras.length ? 'With your what-if payments, the' : 'This order’s'} lowest balance is ${money(Math.abs(d)).replace(/[()]/g, '')} ${d > 0 ? 'higher' : 'lower'} than the sheet order’s.`;
     }
   }
 
@@ -372,9 +409,29 @@
     if (dy) window.scrollBy({ top: dy, behavior: 'smooth' });
   }
 
+  function addExtra(name, amount) {
+    extras = [...extras, makeExtra(name || (amount < 0 ? 'What-if payment' : 'What-if money in'), amount)];
+    order = [...order, base.rows.length + extras.length - 1];
+    store.set(EXTRA_KEY, extras);
+    saveOrder();
+    flashIdx = order[order.length - 1];
+    render();
+    keepInView($('list').children[order.length - 1]);
+  }
+
+  function removeExtra(idx) {
+    extras = extras.filter((_, k) => base.rows.length + k !== idx);
+    order = order.filter((i) => i !== idx).map((i) => (i > idx ? i - 1 : i));
+    store.set(EXTRA_KEY, extras.length ? extras : null);
+    saveOrder();
+    flashIdx = null;
+    render();
+  }
+
   function adopt(data) {
     base = data;
-    order = data.rows.map((_, i) => i);
+    extras = loadExtras();
+    order = [...data.rows, ...extras].map((_, i) => i);
     // Keep the scenario across a reload, but only while the sheet is exactly as it was.
     const saved = store.get(keyFor(data));
     if (Array.isArray(saved) && saved.length === order.length && [...saved].sort((a, b) => a - b).every((v, i) => v === i)) order = saved;
@@ -403,8 +460,23 @@
     }
   }
 
-  $('reset').onclick = () => { order = base.rows.map((_, i) => i); flashIdx = null; store.set(keyFor(base), null); render(); };
+  $('reset').onclick = () => { extras = []; order = base.rows.map((_, i) => i); flashIdx = null; store.set(EXTRA_KEY, null); store.set(keyFor(base), null); render(); };
   $('refresh').onclick = () => load();
+
+  // What-if form: add one hypothetical payment (or money in) to try it in the chart.
+  const wiForm = $('wi-form'), wiErr = $('wi-err');
+  const closeForm = () => { wiForm.reset(); wiErr.textContent = ''; wiForm.hidden = true; $('wi-open').hidden = false; };
+  $('wi-open').onclick = () => { $('wi-open').hidden = true; wiForm.hidden = false; $('wi-amount').focus(); };
+  $('wi-cancel').onclick = closeForm;
+  wiForm.onsubmit = (e) => {
+    e.preventDefault();
+    if (!base) return;
+    const amt = parseAmount($('wi-amount').value);
+    if (amt === null) { wiErr.textContent = 'Enter an amount like 10,000.'; return; }
+    if (extras.length >= MAX_EXTRAS) { wiErr.textContent = `You can add up to ${MAX_EXTRAS} what-if payments. Remove one first.`; return; }
+    addExtra($('wi-name').value.trim(), $('wi-kind').value === 'in' ? amt : -amt);
+    closeForm();
+  };
   // Back on the phone after a while: pick up edits made in the sheet (a scenario survives if the sheet didn't change).
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && base && Date.now() - lastLoad > 60000) load();
