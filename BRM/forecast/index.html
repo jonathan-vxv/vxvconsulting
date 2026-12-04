@@ -44,6 +44,7 @@
   .notes { display: grid; gap: 8px; margin-bottom: 28px; }
   .note { border-radius: 12px; padding: 10px 16px; font-size: .85rem; }
   .note.warn { background: var(--amber-bg); color: var(--amber); }
+  .note.info { background: var(--bg-alt); color: var(--ink); }
   .note.bad { background: var(--warn-bg); color: var(--neg); font-weight: 600; }
   .note b { font-weight: 700; }
 
@@ -268,7 +269,8 @@ function parseCash(rows) {
     const vals = cols.map(([i, s]) => s * money(r[i]));
     if (!cols.length || vals.some(isNaN)) continue;
     const value = vals.reduce((a, b) => a + b, 0);
-    if (!last || date >= last.date) last = { date, value };
+    const bank = vals.reduce((a, v) => a + (v > 0 ? v : 0), 0), card = vals.reduce((a, v) => a + (v < 0 ? -v : 0), 0);
+    if (!last || date >= last.date) last = { date, value, bank, card };
   }
   return last;
 }
@@ -357,6 +359,11 @@ function weekdayAverages(deposits, start, weeks, hol) {
 }
 
 // ---- The forecast ----
+// First 15th whose business-day payment date falls after `start` (the Bill card is due the 15th each month).
+function cardDue(start, hol) {
+  const d = new Date(start);
+  for (let m = 0; m < 3; m++) { const t = nextBiz(mkDate(d.getFullYear(), d.getMonth() + m, 15), hol); if (t > start) return t; }
+}
 function forecast(base, sc) {
   const { cash, settings, commitments, inflows, deposits } = base;
   const hol = settings.holidays, start = cash.date, end = addDays(start, sc.weeks * 7);
@@ -396,8 +403,11 @@ function forecast(base, sc) {
   for (const d of days) if (d.date <= lastCommitted && bizDay(d.date, hol) && sc.variable > 0) put(d.date, 'out', 'Variable spend', sc.variable, 'variable');
   // One-offs from the scenario panel.
   sc.oneoffs.forEach((o) => put(o.date, o.dir, o.label, o.amount, 'oneoff'));
+  // The Bill card is paid on the 15th (next business day), not today: start from bank cash and take the balance out then.
+  const cd = cardDue(start, hol);
+  if (cash.card > 0) put(cd, 'out', 'Bill card payment', cash.card, 'card');
 
-  let bal = cash.value;
+  let bal = cash.bank;
   for (const d of days) { bal += d.in - d.out; d.bal = bal; }
   return { days, start, end, lastCommitted, avg, committed, extras };
 }
@@ -459,12 +469,16 @@ function render() {
   const payDays = days.filter((d) => d.outs.some((o) => o.kind === 'payroll'));
   const next = payDays[0];
 
-  $('sub').textContent = `Starts from available cash of ${fmt(BASE.cash.value)} on ${dayName(BASE.cash.date)} (Cash_Log) · next ${SC.weeks} weeks`;
+  $('sub').textContent = `Starts from ${fmt(BASE.cash.bank)} in the bank on ${dayName(BASE.cash.date)} (Cash_Log) · next ${SC.weeks} weeks`;
   $('updated').textContent = 'Updated ' + new Date(FETCHED).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 
   // Notes: what the reader must know to trust (or not) the numbers.
   const notes = $('notes'); notes.replaceChildren();
   const note = (cls, html) => { const n = el('div', 'note ' + cls); n.innerHTML = html; notes.append(n); };
+  if (BASE.cash.card > 0) {
+    const cd = cardDue(f.start, BASE.settings.holidays), inWin = cd <= f.end;
+    note('info', `Bill card balance of <b>${fmt(BASE.cash.card)}</b> is paid on the 15th: ${inWin ? `deducted on <b>${dayName(cd)}</b>, so cash before then is not reduced by it` : `<b>${dayName(cd)}</b>, after this forecast window`}. Bank cash today is ${fmt(BASE.cash.bank)}; after the card it is ${fmt(BASE.cash.value)}.`);
+  }
   if (firstNeg) note('bad', `Cash is forecast to go negative on <b>${dayName(firstNeg.date)}</b> (${fmt(firstNeg.bal)}).`);
   const ageDays = Math.round((Date.now() - BASE.cash.date) / DAY);
   if (ageDays > 3) note('warn', `The latest cash balance is ${ageDays} days old (${short(BASE.cash.date)}). Add today's balances to Cash_Log for an accurate start.`);
@@ -509,7 +523,7 @@ function render() {
 function drawChart(f) {
   const box = $('chart'), days = f.days;
   const W = Math.max(320, Math.round(box.clientWidth) || 900), H = W < 600 ? 240 : 300, L = 56, R = 14, T = 14, B = 34, ns = 'http://www.w3.org/2000/svg', mk = (t, a) => { const e = document.createElementNS(ns, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
-  const pts = [{ date: f.start, bal: BASE.cash.value }, ...days];
+  const pts = [{ date: f.start, bal: BASE.cash.bank }, ...days];
   const vals = pts.map((p) => p.bal).concat([0]);
   let lo = Math.min(...vals), hi = Math.max(...vals);
   const span = hi - lo || 1, stepRaw = span / 5, mag = Math.pow(10, Math.floor(Math.log10(stepRaw)));
@@ -599,7 +613,7 @@ function drawDaily(f) {
 function drawHow(f) {
   const s = BASE.settings, ul = $('how'); ul.replaceChildren();
   const pts = [
-    `Starting point: available cash (bank accounts minus the Bill card) from the latest Cash_Log row, ${short(BASE.cash.date)}.`,
+    `Starting point: bank balances from the latest Cash_Log row, ${short(BASE.cash.date)}. The Bill card balance is not subtracted up front; it is paid on the 15th (next business day) and shows as a "Bill card payment" outflow that day.`,
     f.committed.length ? `Money in through ${short(f.lastCommitted)}: only the ${f.committed.length} committed deposit${f.committed.length > 1 ? 's' : ''} on Upcoming_Inflows.` : 'Money in: no committed deposits are entered on Upcoming_Inflows.',
     f.avg ? `Money in after that: a flat ${fmt(f.avg.flat)} every business day, the average received per business day over the last ${f.avg.weeks.toFixed(1)} weeks of Deposit_Log. Weekends get nothing, and a bank holiday's expected deposits arrive on the next business day.`
       : `Money in after that: a flat ${fmt(s.fallback)} per weekday from Forecast_Settings, until Deposit_Log has enough history for a trailing ${s.histWeeks}-week average. A bank holiday's amount arrives on the next business day.`,
