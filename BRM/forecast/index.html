@@ -386,6 +386,9 @@ function forecast(base, sc) {
   const committed = upcoming.filter((x) => !x.oneTime), extras = upcoming.filter((x) => x.oneTime);
   committed.forEach((x) => put(x.date, 'in', x.source, x.amount, 'committed'));
   extras.forEach((x) => put(x.date, 'in', x.source + ' (one-time)', x.amount, 'committed'));
+  // Deposits dated today (pending, not yet in the bank balance) count toward today's starting balance.
+  const sameDay = inflows.filter((x) => x.date === start && !sc.off.has(x.id));
+  const sameDayTotal = sameDay.reduce((a, x) => a + x.amount, 0);
   const lastCommitted = committed.length ? Math.max(...committed.map((x) => x.date)) : start;
   const avg = weekdayAverages(deposits, start, settings.histWeeks, hol);
   const factor = sc.flatRate != null ? 1 : 1 + sc.inflowPct / 100;
@@ -407,9 +410,9 @@ function forecast(base, sc) {
   const cd = cardDue(start, hol);
   if (cash.card > 0) put(cd, 'out', 'Bill card payment', cash.card, 'card');
 
-  let bal = cash.bank;
+  let bal = cash.bank + sameDayTotal;
   for (const d of days) { bal += d.in - d.out; d.bal = bal; }
-  return { days, start, end, lastCommitted, avg, committed, extras };
+  return { days, start, end, lastCommitted, avg, committed, extras, sameDay, sameDayTotal, startBal: cash.bank + sameDayTotal };
 }
 
 // Smallest flat expected deposit per business day that keeps every day's balance at or above `floor`,
@@ -469,15 +472,16 @@ function render() {
   const payDays = days.filter((d) => d.outs.some((o) => o.kind === 'payroll'));
   const next = payDays[0];
 
-  $('sub').textContent = `Starts from ${fmt(BASE.cash.bank)} in the bank on ${dayName(BASE.cash.date)} (Cash_Log) · next ${SC.weeks} weeks`;
+  $('sub').textContent = `Starts from ${fmt(f.startBal)} ${f.sameDayTotal ? `(${fmt(BASE.cash.bank)} in the bank + ${fmt(f.sameDayTotal)} pending deposit)` : 'in the bank'} on ${dayName(BASE.cash.date)} (Cash_Log) · next ${SC.weeks} weeks`;
   $('updated').textContent = 'Updated ' + new Date(FETCHED).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 
   // Notes: what the reader must know to trust (or not) the numbers.
   const notes = $('notes'); notes.replaceChildren();
   const note = (cls, html) => { const n = el('div', 'note ' + cls); n.innerHTML = html; notes.append(n); };
+  if (f.sameDayTotal) note('info', `Today's pending deposit of <b>${fmt(f.sameDayTotal)}</b> (Upcoming_Inflows) is added to the bank balance of <b>${fmt(BASE.cash.bank)}</b>, so the forecast starts from <b>${fmt(f.startBal)}</b>.`);
   if (BASE.cash.card > 0) {
     const cd = cardDue(f.start, BASE.settings.holidays), inWin = cd <= f.end;
-    note('info', `Bill card balance of <b>${fmt(BASE.cash.card)}</b> is paid on the 15th: ${inWin ? `deducted on <b>${dayName(cd)}</b>, so cash before then is not reduced by it` : `<b>${dayName(cd)}</b>, after this forecast window`}. Bank cash today is ${fmt(BASE.cash.bank)}; after the card it is ${fmt(BASE.cash.value)}.`);
+    note('info', `Bill card balance of <b>${fmt(BASE.cash.card)}</b> is paid on the 15th: ${inWin ? `deducted on <b>${dayName(cd)}</b>, so cash before then is not reduced by it` : `<b>${dayName(cd)}</b>, after this forecast window`}. Cash today is ${fmt(f.startBal)}; after the card it is ${fmt(f.startBal - BASE.cash.card)}.`);
   }
   if (firstNeg) note('bad', `Cash is forecast to go negative on <b>${dayName(firstNeg.date)}</b> (${fmt(firstNeg.bal)}).`);
   const ageDays = Math.round((Date.now() - BASE.cash.date) / DAY);
@@ -523,7 +527,7 @@ function render() {
 function drawChart(f) {
   const box = $('chart'), days = f.days;
   const W = Math.max(320, Math.round(box.clientWidth) || 900), H = W < 600 ? 240 : 300, L = 56, R = 14, T = 14, B = 34, ns = 'http://www.w3.org/2000/svg', mk = (t, a) => { const e = document.createElementNS(ns, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
-  const pts = [{ date: f.start, bal: BASE.cash.bank }, ...days];
+  const pts = [{ date: f.start, bal: f.startBal }, ...days];
   const vals = pts.map((p) => p.bal).concat([0]);
   let lo = Math.min(...vals), hi = Math.max(...vals);
   const span = hi - lo || 1, stepRaw = span / 5, mag = Math.pow(10, Math.floor(Math.log10(stepRaw)));
