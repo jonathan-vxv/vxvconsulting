@@ -595,12 +595,19 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 function drawWeekly(f) {
   const t = $('weekly'); t.replaceChildren();
   const head = el('tr'); ['Week of', 'Money in', 'Payroll', 'Other out', 'Net', 'Low', 'End balance'].forEach((h) => head.append(el('th', '', h))); t.append(head);
-  for (let i = 0; i < f.days.length; i += 7) {
-    const wk = f.days.slice(i, i + 7);
+  // Calendar weeks, Sunday to Saturday. The first row is the week we are in (only its forecast days count); the last may be cut short by the forecast window.
+  const weeks = [];
+  for (const d of f.days) {
+    const sun = addDays(d.date, -dow(d.date));
+    if (!weeks.length || weeks[weeks.length - 1].sun !== sun) weeks.push({ sun, days: [] });
+    weeks[weeks.length - 1].days.push(d);
+  }
+  for (const { sun, days: wk } of weeks) {
+    const sat = addDays(sun, 6), cut = wk[0].date > sun ? ` (from ${short(wk[0].date)})` : wk[wk.length - 1].date < sat ? ` (through ${short(wk[wk.length - 1].date)})` : '';
     const inn = wk.reduce((a, d) => a + d.in, 0), pay = wk.reduce((a, d) => a + d.outs.filter((o) => o.kind === 'payroll').reduce((s, o) => s + o.amt, 0), 0);
     const out = wk.reduce((a, d) => a + d.out, 0) - pay, low = Math.min(...wk.map((d) => d.bal)), endBal = wk[wk.length - 1].bal;
     const tr = el('tr');
-    tr.append(el('td', '', short(wk[0].date) + ' – ' + short(wk[wk.length - 1].date)), el('td', '', fmt(inn)), el('td', '', pay ? fmt(pay) : '–'),
+    tr.append(el('td', '', short(sun) + ' – ' + short(sat) + cut), el('td', '', fmt(inn)), el('td', '', pay ? fmt(pay) : '–'),
       el('td', '', fmt(out)), el('td', inn - pay - out < 0 ? 'neg' : '', fmt(inn - pay - out)), el('td', low < 0 ? 'neg' : '', fmt(low)), el('td', endBal < 0 ? 'neg' : '', fmt(endBal)));
     t.append(tr);
   }
