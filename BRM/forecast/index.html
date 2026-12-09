@@ -484,7 +484,6 @@ function render() {
   // Notes: what the reader must know to trust (or not) the numbers.
   const notes = $('notes'); notes.replaceChildren();
   const note = (cls, html) => { const n = el('div', 'note ' + cls); n.innerHTML = html; notes.append(n); };
-  if (f.sameDayTotal) note('info', `Today's pending deposit of <b>${fmt(f.sameDayTotal)}</b> (Upcoming_Inflows) is added to the bank balance of <b>${fmt(BASE.cash.bank)}</b>, so the forecast starts from <b>${fmt(f.startBal)}</b>.`);
   if (BASE.cash.card > 0) {
     const cd = cardDue(f.start, BASE.settings.holidays), inWin = cd <= f.end;
     note('info', `Bill card balance of <b>${fmt(BASE.cash.card)}</b> is paid on the 15th: ${inWin ? `deducted on <b>${dayName(cd)}</b>, so cash before then is not reduced by it` : `<b>${dayName(cd)}</b>, after this forecast window`}. Cash today is ${fmt(f.startBal)}; after the card it is ${fmt(f.startBal - BASE.cash.card)}.`);
